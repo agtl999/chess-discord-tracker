@@ -10,7 +10,7 @@ USER_SET = {u.lower() for u in USERNAMES}
 STATE_FILE = "last_seen.json"
 
 HEADERS = {
-    "User-Agent": "DiscordChessTracker/2.0"
+    "User-Agent": "DiscordChessTracker/2.0 (GitHub Actions)"
 }
 
 
@@ -31,6 +31,7 @@ def get_latest_game(username):
     url = f"https://api.chess.com/pub/player/{username}/games/{now.year}/{now.month:02d}"
     resp = requests.get(url, headers=HEADERS, timeout=15)
     if resp.status_code != 200:
+        print(f"Failed fetching games for {username}: HTTP {resp.status_code}")
         return None
     games = resp.json().get("games", [])
     return games[-1] if games else None
@@ -43,7 +44,7 @@ def extract_opening(pgn_text):
     if eco_url:
         cleaned = eco_url.group(1).replace("-", " ")
         cleaned = re.sub(r"\s+\d+(\.\.\.)?.*$", "", cleaned).strip()
-        return cleaned[:60]
+        return cleaned[:60] or "—"
     eco = re.search(r'\[ECO\s+"([^"]+)"\]', pgn_text)
     return f"ECO {eco.group(1)}" if eco else "—"
 
@@ -58,18 +59,19 @@ def extract_move_count(pgn_text):
 def format_time_control(tc):
     if not tc:
         return "—"
-    if "+" in str(tc):
-        base, inc = str(tc).split("+", 1)
+    tc_str = str(tc)
+    if "+" in tc_str:
+        base, inc = tc_str.split("+", 1)
         if base.isdigit():
             mins = int(base) // 60
             secs = int(base) % 60
-            base_str = f"{mins}m" if secs == 0 else f"{mins}m{secs}s"
-            return f"{base_str} (+{inc}s)"
-    if str(tc).isdigit():
-        mins = int(tc) // 60
-        secs = int(tc) % 60
+            base_display = f"{mins}m" if secs == 0 else f"{mins}m{secs}s"
+            return f"{base_display} (+{inc}s)"
+    if tc_str.isdigit():
+        mins = int(tc_str) // 60
+        secs = int(tc_str) % 60
         return f"{mins}m" if secs == 0 else f"{mins}m{secs}s"
-    return str(tc)
+    return tc_str
 
 
 def build_embed(tracked_user, game, player_stats):
@@ -86,9 +88,15 @@ def build_embed(tracked_user, game, player_stats):
     if result_code == "win":
         outcome_label = "🏆 VICTORY"
         color = 0x2ECC71
-        streak = player_stats.get("streak", 0) + 1
-        player_stats["streak"] = max(1, streak)
-    elif result_code in ("agreed", "repetition", "stalemate", "insufficient", "50move", "timevsinsufficient"):
+        player_stats["streak"] = max(1, player_stats.get("streak", 0) + 1)
+    elif result_code in (
+        "agreed",
+        "repetition",
+        "stalemate",
+        "insufficient",
+        "50move",
+        "timevsinsufficient",
+    ):
         outcome_label = "🤝 DRAW"
         color = 0x95A5A6
         player_stats["streak"] = 0
@@ -101,16 +109,21 @@ def build_embed(tracked_user, game, player_stats):
     curr_rating = me.get("rating")
     if isinstance(prev_rating, int) and isinstance(curr_rating, int):
         diff = curr_rating - prev_rating
-        rating_str = f"**{curr_rating}** ({'+' if diff >= 0 else ''}{diff})"
+        sign = "+" if diff >= 0 else ""
+        rating_str = f"**{curr_rating}** ({sign}{diff})"
     else:
         rating_str = f"**{curr_rating}**"
+
     if isinstance(curr_rating, int):
         player_stats["last_rating"] = curr_rating
 
     accuracies = game.get("accuracies") or {}
     my_acc = accuracies.get("white" if is_white else "black")
     opp_acc = accuracies.get("black" if is_white else "white")
-    acc_str = f"{my_acc:.1f}% vs {opp_acc:.1f}%" if isinstance(my_acc, (int, float)) and isinstance(opp_acc, (int, float)) else "—"
+    if isinstance(my_acc, (int, float)) and isinstance(opp_acc, (int, float)):
+        acc_str = f"{my_acc:.1f}% vs {opp_acc:.1f}%"
+    else:
+        acc_str = "—"
 
     pgn = game.get("pgn", "")
     opening = extract_opening(pgn)
@@ -120,16 +133,27 @@ def build_embed(tracked_user, game, player_stats):
     game_url = game.get("url", "")
 
     match_tag = " • ⚔️ Friendly Match" if opp_is_tracked else ""
-    streak_text = f"\n🔥 **Streak:** {player_stats['streak']}W" if player_stats.get("streak", 0) >= 2 else ""
+    streak_text = (
+        f"\n🔥 **Streak:** {player_stats['streak']}W"
+        if player_stats.get("streak", 0) >= 2
+        else ""
+    )
 
     end_ts = game.get("end_time")
-    timestamp_iso = datetime.fromtimestamp(end_ts, tz=timezone.utc).isoformat() if end_ts else datetime.now(timezone.utc).isoformat()
+    timestamp_iso = (
+        datetime.fromtimestamp(end_ts, tz=timezone.utc).isoformat()
+        if end_ts
+        else datetime.now(timezone.utc).isoformat()
+    )
 
     return {
         "username": "Chess Tracker",
         "embeds": [
             {
-                "title": f"{outcome_label} — {me['username']} ({'W' if is_white else 'B'}) vs {opp['username']} ({'B' if is_white else 'W'}){match_tag}",
+                "title": (
+                    f"{outcome_label} — {me['username']} ({'W' if is_white else 'B'}) "
+                    f"vs {opp['username']} ({'B' if is_white else 'W'}){match_tag}"
+                ),
                 "url": game_url,
                 "color": color,
                 "fields": [
@@ -198,7 +222,7 @@ def main():
         if last_games.get(user) != game_url:
             last_games[user] = game_url
             changed = True
-            u_stats = player_stats.get(user, {"streak": 0, "last_rating": None})
+            u_stats = dict(player_stats.get(user, {"streak": 0, "last_rating": None}))
 
             if not first_run and game_url not in posted_urls:
                 payload = build_embed(user, game, u_stats)
@@ -206,7 +230,6 @@ def main():
                 posted_urls.add(game_url)
                 print(f"Posted {game_url} for {user}")
             else:
-                # Seed rating without firing an alert on initial baseline run
                 white = game["white"]
                 black = game["black"]
                 me = white if white["username"].lower() == user.lower() else black
