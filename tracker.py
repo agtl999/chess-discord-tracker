@@ -2,7 +2,7 @@ import json
 import os
 import requests
 
-PLAYERS = ["GabBri110", "FlyingFortress142", "xhaesz"]
+PLAYERS = ["GabBrill0", "FlyingFortress142", "xhaesz"]
 STATE_FILE = "ratings.json"
 WEBHOOK_URL = os.environ["DISCORD_WEBHOOK"]
 HEADERS = {"User-Agent": "DiscordChessTracker/1.0"}
