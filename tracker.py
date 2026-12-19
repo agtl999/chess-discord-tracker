@@ -11,8 +11,17 @@ USER_SET = {u.lower() for u in USERNAMES}
 STATE_FILE = "last_seen.json"
 RATINGS_FILE = "ratings.json"
 
+DRAW_RESULTS = {
+    "agreed",
+    "repetition",
+    "stalemate",
+    "insufficient",
+    "50move",
+    "timevsinsufficient",
+}
+
 HEADERS = {
-    "User-Agent": "DiscordChessTracker/2.1 (GitHub Actions)"
+    "User-Agent": "DiscordChessTracker/2.2 (GitHub Actions)"
 }
 
 
@@ -37,7 +46,9 @@ def get_latest_game(username):
         print(f"[{username}] Failed fetching games: HTTP {resp.status_code}")
         return None
     games = resp.json().get("games", [])
-    return games[-1] if games else None
+    if not games:
+        return None
+    return max(games, key=lambda g: g.get("end_time", 0))
 
 
 def extract_opening(pgn_text):
@@ -77,7 +88,13 @@ def format_time_control(tc):
     return tc_str
 
 
-def build_embed(tracked_user, game, player_stats):
+def format_result_code(result_code):
+    if not result_code:
+        return "unknown"
+    return result_code.replace("_", " ")
+
+
+def build_embed(tracked_user, game, player_stats, ratings):
     white = game["white"]
     black = game["black"]
 
@@ -87,19 +104,17 @@ def build_embed(tracked_user, game, player_stats):
 
     opp_is_tracked = opp["username"].lower() in USER_SET
     result_code = me.get("result", "unknown")
+    result_label = format_result_code(result_code)
+
+    raw_time_class = game.get("time_class")
+    rating_key = f"chess_{raw_time_class}" if raw_time_class else None
+    format_ratings = ratings.setdefault(tracked_user, {})
 
     if result_code == "win":
         outcome_label = "🏆 VICTORY"
         color = 0x2ECC71
         player_stats["streak"] = max(1, player_stats.get("streak", 0) + 1)
-    elif result_code in (
-        "agreed",
-        "repetition",
-        "stalemate",
-        "insufficient",
-        "50move",
-        "timevsinsufficient",
-    ):
+    elif result_code in DRAW_RESULTS:
         outcome_label = "🤝 DRAW"
         color = 0x95A5A6
         player_stats["streak"] = 0
@@ -108,17 +123,24 @@ def build_embed(tracked_user, game, player_stats):
         color = 0xE74C3C
         player_stats["streak"] = 0
 
-    prev_rating = player_stats.get("last_rating")
+    prev_format_rating = format_ratings.get(rating_key) if rating_key else None
     curr_rating = me.get("rating")
-    if isinstance(prev_rating, int) and isinstance(curr_rating, int):
-        diff = curr_rating - prev_rating
+    is_rated = bool(game.get("rated", True))
+
+    if isinstance(prev_format_rating, int) and isinstance(curr_rating, int) and is_rated:
+        diff = curr_rating - prev_format_rating
         sign = "+" if diff >= 0 else ""
         rating_str = f"**{curr_rating}** ({sign}{diff})"
+    elif isinstance(curr_rating, int):
+        suffix = " (unrated)" if not is_rated else ""
+        rating_str = f"**{curr_rating}**{suffix}"
     else:
-        rating_str = f"**{curr_rating}**"
+        rating_str = "—"
 
     if isinstance(curr_rating, int):
         player_stats["last_rating"] = curr_rating
+        if rating_key:
+            format_ratings[rating_key] = curr_rating
 
     accuracies = game.get("accuracies") or {}
     my_acc = accuracies.get("white" if is_white else "black")
@@ -131,7 +153,7 @@ def build_embed(tracked_user, game, player_stats):
     pgn = game.get("pgn", "")
     opening = extract_opening(pgn)
     moves = extract_move_count(pgn)
-    time_class = game.get("time_class", "game").capitalize()
+    time_class = (raw_time_class or "game").capitalize()
     tc_display = format_time_control(game.get("time_control"))
     game_url = game.get("url", "")
 
@@ -148,6 +170,8 @@ def build_embed(tracked_user, game, player_stats):
         if end_ts
         else datetime.now(timezone.utc).isoformat()
     )
+
+    opp_result_label = format_result_code(opp.get("result", "—"))
 
     return {
         "username": "Chess Tracker",
@@ -177,12 +201,12 @@ def build_embed(tracked_user, game, player_stats):
                     },
                     {
                         "name": f"{me['username']} ({'White' if is_white else 'Black'})",
-                        "value": f"Rating: {rating_str}\nOutcome: `{result_code}`{streak_text}",
+                        "value": f"Rating: {rating_str}\nOutcome: `{result_label}`{streak_text}",
                         "inline": True,
                     },
                     {
                         "name": f"{opp['username']} ({'Black' if is_white else 'White'})",
-                        "value": f"Rating: **{opp.get('rating', '—')}**\nOutcome: `{opp.get('result', '—')}`",
+                        "value": f"Rating: **{opp.get('rating', '—')}**\nOutcome: `{opp_result_label}`",
                         "inline": True,
                     },
                 ],
@@ -253,11 +277,9 @@ def main():
             state_changed = True
 
             u_stats = dict(player_stats.get(user, {"streak": 0, "last_rating": None}))
-            if update_rating_file(ratings, user, game, me):
-                ratings_changed = True
 
             if not first_run and game_url not in posted_urls:
-                payload = build_embed(user, game, u_stats)
+                payload = build_embed(user, game, u_stats, ratings)
                 if send_webhook(payload):
                     posted_urls.append(game_url)
                     print(f"[{user}] Posted new game: {game_url}")
@@ -267,6 +289,9 @@ def main():
                 if game_url not in posted_urls:
                     posted_urls.append(game_url)
                 print(f"[{user}] Baseline recorded: {game_url}")
+
+            if update_rating_file(ratings, user, game, me):
+                ratings_changed = True
 
             player_stats[user] = u_stats
         else:
