@@ -18,7 +18,8 @@ updates = []
 
 for user in PLAYERS:
     u = user.lower()
-    res = requests.get(f"https://chess.com{u}/stats", headers=HEADERS)
+        res = requests.get(f"https://chess.com{u}/stats", headers=HEADERS)
+
     if res.status_code != 200:
         continue
     data = res.json()
