@@ -21,7 +21,7 @@ DRAW_RESULTS = {
 }
 
 HEADERS = {
-    "User-Agent": "DiscordChessTracker/2.2 (GitHub Actions)"
+    "User-Agent": "DiscordChessTracker/2.3 (GitHub Actions)"
 }
 
 
@@ -130,9 +130,9 @@ def build_embed(tracked_user, game, player_stats, ratings):
     if isinstance(prev_format_rating, int) and isinstance(curr_rating, int) and is_rated:
         diff = curr_rating - prev_format_rating
         sign = "+" if diff >= 0 else ""
-        rating_str = f"**{curr_rating}** ({sign}{diff})"
+        rating_str = f"**{curr_rating}** (`{sign}{diff}`)"
     elif isinstance(curr_rating, int):
-        suffix = " (unrated)" if not is_rated else ""
+        suffix = " *(unrated)*" if not is_rated else ""
         rating_str = f"**{curr_rating}**{suffix}"
     else:
         rating_str = "—"
@@ -146,7 +146,7 @@ def build_embed(tracked_user, game, player_stats, ratings):
     my_acc = accuracies.get("white" if is_white else "black")
     opp_acc = accuracies.get("black" if is_white else "white")
     if isinstance(my_acc, (int, float)) and isinstance(opp_acc, (int, float)):
-        acc_str = f"{my_acc:.1f}% vs {opp_acc:.1f}%"
+        acc_str = f"`{my_acc:.1f}%` vs `{opp_acc:.1f}%`"
     else:
         acc_str = "—"
 
@@ -157,9 +157,9 @@ def build_embed(tracked_user, game, player_stats, ratings):
     tc_display = format_time_control(game.get("time_control"))
     game_url = game.get("url", "")
 
-    match_tag = " • ⚔️ Friendly Match" if opp_is_tracked else ""
-    streak_text = (
-        f"\n🔥 **Streak:** {player_stats['streak']}W"
+    match_badge = "⚔️ Friendly Match" if opp_is_tracked else f"{time_class} Match"
+    streak_line = (
+        f"\n🔥 **Win Streak:** `{player_stats['streak']}W`"
         if player_stats.get("streak", 0) >= 2
         else ""
     )
@@ -172,46 +172,50 @@ def build_embed(tracked_user, game, player_stats, ratings):
     )
 
     opp_result_label = format_result_code(opp.get("result", "—"))
+    description = (
+        f"**{match_badge}** • `{tc_display}` • Finished via **{result_label}**"
+    )
 
     return {
         "username": "Chess Tracker",
         "embeds": [
             {
                 "title": (
-                    f"{outcome_label} — {me['username']} ({'W' if is_white else 'B'}) "
-                    f"vs {opp['username']} ({'B' if is_white else 'W'}){match_tag}"
+                    f"{outcome_label}  |  {me['username']} ({'White' if is_white else 'Black'}) "
+                    f"vs {opp['username']} ({'Black' if is_white else 'White'})"
                 ),
+                "description": description,
                 "url": game_url,
                 "color": color,
                 "fields": [
                     {
-                        "name": "Format & Time",
-                        "value": f"**{time_class}** • `{tc_display}`",
+                        "name": "⏱️ Format",
+                        "value": f"**{time_class}**\n`{tc_display}`",
                         "inline": True,
                     },
                     {
-                        "name": "Opening & Moves",
-                        "value": f"{opening}\nMoves: **{moves}**",
+                        "name": "♟️ Opening",
+                        "value": f"{opening}\n`{moves}` moves",
                         "inline": True,
                     },
                     {
-                        "name": "Accuracy",
+                        "name": "🎯 Accuracy",
                         "value": acc_str,
                         "inline": True,
                     },
                     {
-                        "name": f"{me['username']} ({'White' if is_white else 'Black'})",
-                        "value": f"Rating: {rating_str}\nOutcome: `{result_label}`{streak_text}",
+                        "name": f"🟢 {me['username']} ({'W' if is_white else 'B'})",
+                        "value": f"Rating: {rating_str}\nResult: `{result_label}`{streak_line}",
                         "inline": True,
                     },
                     {
-                        "name": f"{opp['username']} ({'Black' if is_white else 'White'})",
-                        "value": f"Rating: **{opp.get('rating', '—')}**\nOutcome: `{opp_result_label}`",
+                        "name": f"🔴 {opp['username']} ({'B' if is_white else 'W'})",
+                        "value": f"Rating: **{opp.get('rating', '—')}**\nResult: `{opp_result_label}`",
                         "inline": True,
                     },
                 ],
                 "footer": {
-                    "text": "View Game on Chess.com"
+                    "text": "Chess.com Match Alert"
                 },
                 "timestamp": timestamp_iso,
             }
