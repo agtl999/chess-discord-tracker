@@ -7,23 +7,26 @@ import requests
 WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK_URL")
 USERNAMES = ["gabbrill0", "flyingfortress142", "xhaesz"]
 USER_SET = {u.lower() for u in USERNAMES}
+
 STATE_FILE = "last_seen.json"
+RATINGS_FILE = "ratings.json"
 
 HEADERS = {
-    "User-Agent": "DiscordChessTracker/2.0 (GitHub Actions)"
+    "User-Agent": "DiscordChessTracker/2.1 (GitHub Actions)"
 }
 
 
-def load_state():
-    if os.path.exists(STATE_FILE):
-        with open(STATE_FILE, "r", encoding="utf-8") as f:
+def load_json(path, default):
+    if os.path.exists(path):
+        with open(path, "r", encoding="utf-8") as f:
             return json.load(f)
-    return {}
+    return default
 
 
-def save_state(state):
-    with open(STATE_FILE, "w", encoding="utf-8") as f:
-        json.dump(state, f, indent=2)
+def save_json(path, data):
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+        f.write("\n")
 
 
 def get_latest_game(username):
@@ -31,7 +34,7 @@ def get_latest_game(username):
     url = f"https://api.chess.com/pub/player/{username}/games/{now.year}/{now.month:02d}"
     resp = requests.get(url, headers=HEADERS, timeout=15)
     if resp.status_code != 200:
-        print(f"Failed fetching games for {username}: HTTP {resp.status_code}")
+        print(f"[{username}] Failed fetching games: HTTP {resp.status_code}")
         return None
     games = resp.json().get("games", [])
     return games[-1] if games else None
@@ -196,19 +199,41 @@ def send_webhook(payload):
     resp = requests.post(WEBHOOK_URL, json=payload, timeout=15)
     if resp.status_code not in (200, 204):
         print(f"Webhook failed ({resp.status_code}): {resp.text}")
+        return False
+    return True
+
+
+def update_rating_file(ratings, user, game, me):
+    time_class = game.get("time_class")
+    curr_rating = me.get("rating")
+    if not time_class or not isinstance(curr_rating, int):
+        return False
+
+    key = f"chess_{time_class}"
+    user_ratings = dict(ratings.get(user, {}))
+    if user_ratings.get(key) != curr_rating:
+        user_ratings[key] = curr_rating
+        ratings[user] = user_ratings
+        return True
+    return False
 
 
 def main():
     if not WEBHOOK_URL:
         raise ValueError("Missing DISCORD_WEBHOOK_URL environment variable.")
 
-    state = load_state()
-    last_games = state.get("last_games", {})
-    player_stats = state.get("player_stats", {})
-    posted_urls = set(state.get("posted_urls", []))
+    state = load_json(STATE_FILE, {})
+    ratings = load_json(RATINGS_FILE, {})
+
+    last_games = dict(state.get("last_games", {}))
+    player_stats = {
+        k: dict(v) for k, v in state.get("player_stats", {}).items()
+    }
+    posted_urls = list(state.get("posted_urls", []))
 
     first_run = not bool(last_games)
-    changed = False
+    state_changed = False
+    ratings_changed = False
 
     for user in USERNAMES:
         game = get_latest_game(user)
@@ -219,34 +244,53 @@ def main():
         if not game_url:
             continue
 
+        white = game["white"]
+        black = game["black"]
+        me = white if white["username"].lower() == user.lower() else black
+
         if last_games.get(user) != game_url:
             last_games[user] = game_url
-            changed = True
+            state_changed = True
+
             u_stats = dict(player_stats.get(user, {"streak": 0, "last_rating": None}))
+            if update_rating_file(ratings, user, game, me):
+                ratings_changed = True
 
             if not first_run and game_url not in posted_urls:
                 payload = build_embed(user, game, u_stats)
-                send_webhook(payload)
-                posted_urls.add(game_url)
-                print(f"Posted {game_url} for {user}")
+                if send_webhook(payload):
+                    posted_urls.append(game_url)
+                    print(f"[{user}] Posted new game: {game_url}")
             else:
-                white = game["white"]
-                black = game["black"]
-                me = white if white["username"].lower() == user.lower() else black
                 if isinstance(me.get("rating"), int):
                     u_stats["last_rating"] = me["rating"]
-                print(f"Baseline recorded for {user}: {game_url}")
+                if game_url not in posted_urls:
+                    posted_urls.append(game_url)
+                print(f"[{user}] Baseline recorded: {game_url}")
 
             player_stats[user] = u_stats
+        else:
+            print(f"[{user}] No new game (latest is still {game_url})")
+
+    trimmed_urls = posted_urls[-25:]
+    if trimmed_urls != state.get("posted_urls", []):
+        state_changed = True
 
     state["last_games"] = last_games
     state["player_stats"] = player_stats
-    state["posted_urls"] = list(posted_urls)[-25:]
+    state["posted_urls"] = trimmed_urls
 
-    if changed or first_run:
-        save_state(state)
+    if state_changed or first_run:
+        save_json(STATE_FILE, state)
+        print("Saved last_seen.json")
     else:
-        print("No new games.")
+        print("last_seen.json unchanged.")
+
+    if ratings_changed:
+        save_json(RATINGS_FILE, ratings)
+        print("Saved ratings.json")
+    else:
+        print("ratings.json unchanged.")
 
 
 if __name__ == "__main__":
