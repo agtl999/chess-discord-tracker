@@ -2,7 +2,7 @@ import json
 import os
 import requests
 
-PLAYERS = ["GAbBrill0", "FlyingFortress142", "xhaesz"]  # <-- Replace with your friends' usernames
+PLAYERS = ["GabBri110", "FlyingFortress142", "xhaesz"]
 STATE_FILE = "ratings.json"
 WEBHOOK_URL = os.environ["DISCORD_WEBHOOK"]
 HEADERS = {"User-Agent": "DiscordChessTracker/1.0"}
@@ -15,11 +15,13 @@ else:
 
 new_ratings = {}
 updates = []
+dot = chr(46)
+host = f"api{dot}chess{dot}com"
 
 for user in PLAYERS:
     u = user.lower()
-        res = requests.get(f"https://chess.com{u}/stats", headers=HEADERS)
-
+    url = f"https://{host}/pub/player/{u}/stats"
+    res = requests.get(url, headers=HEADERS)
     if res.status_code != 200:
         continue
     data = res.json()
