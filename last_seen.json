@@ -1,21 +1,21 @@
 {
   "last_games": {
-    "gabbrill0": "https://www.chess.com/game/live/190738481618",
+    "gabbrill0": "https://www.chess.com/game/live/190763975806",
     "flyingfortress142": "https://www.chess.com/game/live/190731815966",
-    "xhaesz": "https://www.chess.com/game/live/190745908292"
+    "xhaesz": "https://www.chess.com/game/live/190783778278"
   },
   "player_stats": {
     "gabbrill0": {
-      "streak": 2,
-      "last_rating": 1567
+      "streak": 3,
+      "last_rating": 1559
     },
     "flyingfortress142": {
       "streak": 0,
       "last_rating": 849
     },
     "xhaesz": {
-      "streak": 1,
-      "last_rating": 1004
+      "streak": 0,
+      "last_rating": 209
     }
   },
   "posted_urls": [
