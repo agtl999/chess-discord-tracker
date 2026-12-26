@@ -2,7 +2,7 @@
   "last_games": {
     "gabbrill0": "https://www.chess.com/game/live/190763975806",
     "flyingfortress142": "https://www.chess.com/game/live/190731815966",
-    "xhaesz": "https://www.chess.com/game/live/190783778278"
+    "xhaesz": "https://www.chess.com/game/live/190814943120"
   },
   "player_stats": {
     "gabbrill0": {
@@ -14,8 +14,8 @@
       "last_rating": 849
     },
     "xhaesz": {
-      "streak": 0,
-      "last_rating": 209
+      "streak": 1,
+      "last_rating": 1054
     }
   },
   "posted_urls": [
